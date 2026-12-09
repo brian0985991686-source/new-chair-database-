@@ -1,18 +1,25 @@
-智椅工坊 Data Center v2
+智椅工坊 Data Center v3 部署說明
 
-檔案：
-- index.html：獨立網站首頁（GitHub Pages 會自動開啟）
-- data_center_setup.sql：建立管理員權限與完整資料讀取 RPC
+1. 先備份目前 Data Center GitHub Repository。
+2. 將 index.html 與 data_center_setup.sql 放在 Repository 根目錄。
+3. Supabase > SQL Editor > New query，貼上並執行 data_center_setup.sql。
+4. 確認 SQL 執行成功後，等待 GitHub Pages 更新。
+5. 使用原本 Main 登入過的同一個瀏覽器開啟 Data Center。兩站同為 github.io 網域時，localStorage 可共用同源儲存。
+6. 若 Main 與 Data Center 使用不同主機/網域，登入工作階段不會共用；需另做獨立登入流程。
 
-部署：
-1. 將本資料夾內所有檔案上傳到 Data Center 專用 GitHub Repository 根目錄。
-2. Supabase SQL Editor 執行 data_center_setup.sql。
-3. GitHub Repository > Settings > Pages > Deploy from a branch > main > /(root)。
-4. 開啟新的 GitHub Pages 網址。
-5. 先在主系統登入，再開啟 Data Center（同一個 github.io 網域的不同 Repository 路徑可共用 localStorage）。
-6. 如需從 Data Center 返回 Main，先在 index.html 將 MAIN_URL 設為 Main 的完整 GitHub Pages 網址。
+本版以 Main 原始程式碼中實際呼叫的六張 Supabase public 資料表為範圍：
+event, station_flow, station_wip, sim_result, user_settings, flow_share。
 
-資料表：event、station_flow、station_wip、sim_result、user_settings。
-本版為唯讀資料中心，不會修改或刪除原始資料。完整匯出會將五張資料表分別匯出成 Excel 工作表。
+RPC：
+- admin_data_center_overview()
+- admin_data_center_table(p_table, p_limit, p_offset)
 
-注意：管理員 Email 必須已存在於 Supabase Auth。若 SQL 執行時提示某張資料表不存在，請先停止，不要自行建立空表；回傳錯誤訊息以便依實際 schema 修正。
+本版使用分頁讀取，避免一次把所有資料塞入單一 JSON 回應。
+完整 Excel 匯出會逐頁讀取所選資料表的所有資料列。
+只讀，不提供修改或刪除來源資料的功能。
+
+注意：
+- 管理員 Email 必須已註冊於 Supabase Auth。
+- 如果 Main 專案未建立某張資料表，總覽會明確標示「不存在」，不會用假資料補齊。
+- 資料表欄位會從 information_schema 動態取得，不假設固定欄位名稱。
+- 尚未在使用者的 Supabase 專案上實際執行驗證；部署後請依頁面錯誤訊息確認權限與資料表存在狀況。
