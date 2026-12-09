@@ -1,9 +1,18 @@
-智椅工坊 Data Center｜全新獨立網站
+智椅工坊 Data Center v2
 
-1. 在 GitHub 建立全新的 Repository（例如 chair-data-center）。
-2. 將本資料夾全部檔案上傳至新 Repository 根目錄。
-3. Settings → Pages → Deploy from a branch → main → /(root)。
-4. 第一次使用前，確認原 Supabase 已執行 data_center_setup.sql，並將 YOUR_ADMIN_EMAIL 改成要授權的管理員 Email 後執行。若原本已正確執行，不必重複執行。
-5. index.html 使用獨立登入狀態（chair_dc_auth），以既有 Supabase 帳號登入；管理員權限由 admin_data_center_events RPC 檢查。
-6. Main 部署後，打開 data.html，搜尋 MAIN_SYSTEM_URL，填入 Main 的 GitHub Pages 網址。
-7. 本網站沿用原本 Supabase 專案，不會建立第二套資料庫。
+檔案：
+- index.html：獨立網站首頁（GitHub Pages 會自動開啟）
+- data_center_setup.sql：建立管理員權限與完整資料讀取 RPC
+
+部署：
+1. 將本資料夾內所有檔案上傳到 Data Center 專用 GitHub Repository 根目錄。
+2. Supabase SQL Editor 執行 data_center_setup.sql。
+3. GitHub Repository > Settings > Pages > Deploy from a branch > main > /(root)。
+4. 開啟新的 GitHub Pages 網址。
+5. 先在主系統登入，再開啟 Data Center（同一個 github.io 網域的不同 Repository 路徑可共用 localStorage）。
+6. 如需從 Data Center 返回 Main，先在 index.html 將 MAIN_URL 設為 Main 的完整 GitHub Pages 網址。
+
+資料表：event、station_flow、station_wip、sim_result、user_settings。
+本版為唯讀資料中心，不會修改或刪除原始資料。完整匯出會將五張資料表分別匯出成 Excel 工作表。
+
+注意：管理員 Email 必須已存在於 Supabase Auth。若 SQL 執行時提示某張資料表不存在，請先停止，不要自行建立空表；回傳錯誤訊息以便依實際 schema 修正。
