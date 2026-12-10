@@ -1,46 +1,32 @@
-# 智椅工坊 Data Center v3（管理員＋個人資料模式）
+# 智椅工坊 Data Center v4（訪客個人資料＋管理員清空測試資料）
 
-本版保留管理員的跨帳號唯讀總覽，並新增訪客／一般使用者的個人資料檢視。
+## 版本功能
+- 管理員：跨帳號資料總覽、資料表瀏覽與匯出，並可使用「清空測試資料」功能。
+- 訪客／一般使用者：只查看目前登入 UUID 自己的資料，唯讀且沒有清空權限。
+- 支援 `event`、`station_flow`、`station_wip`、`sim_result`、`user_settings`、`flow_share`；若資料庫存在 `sim_bom`，也會列入總覽與清除範圍。
 
-## 使用方式
+## 清除範圍與保留項目
+管理員按下清空按鈕並完成兩階段確認後，會清空以上白名單資料表的所有資料（包含所有帳號的測試資料，不限目前登入者）。不會刪除 Supabase Auth 的 Gmail／訪客登入帳號、`data_center_admins` 管理員名單、資料表結構、欄位、RLS 政策或登入工作階段。
 
-- **管理員**：若登入帳號在 `data_center_admins` 名單中，沿用 `admin_data_center_overview()` 與 `admin_data_center_table()`，可查看管理範圍內的跨帳號總覽。
-- **訪客／一般使用者**：若不是 Data Center 管理員，頁面會自動切換到「我的資料總覽」，只查詢目前登入 UUID 的資料。
-- 個人模式讀取時同時帶入 `owner=eq.<目前使用者 UUID>`，並由 Supabase RLS 再次限制，因此不會把其他人的資料交給訪客。
-- 所有模式均為唯讀，不提供修改或刪除來源資料的功能。
+清除使用資料庫端 `SECURITY DEFINER` 函式，並在資料庫端驗證目前 `auth.uid()` 是否位於 `data_center_admins`。前端隱藏按鈕只是介面處理，不是安全邊界。函式不使用 `CASCADE`；若有白名單以外的外鍵表參照來源資料表，資料庫會拒絕清除並回滾，不會擅自刪除其他表。
 
-## 涵蓋的資料表
+## 部署步驟
+1. 備份目前 Data Center GitHub Repository。
+2. 在 Supabase SQL Editor 執行本資料夾的 `data_center_clear_test_data.sql`。此 SQL 只建立／更新 RPC，不會在執行時自動刪除資料，也不含 DROP TABLE。
+3. 將本資料夾 `index.html` 上傳到 Data Center GitHub Repository 根目錄，取代舊版。
+4. 等 GitHub Pages 更新，使用管理員帳號登入資料中心。
+5. 確認總覽可正常讀取後，按「清空測試資料」，閱讀警告並輸入指定文字完成確認。
+6. 清除後按「重新掃描資料庫」，確認來源資料筆數歸零。
 
-| 資料表 | 說明 |
-|---|---|
-| `event` | 生產事件 |
-| `station_flow` | 工站流程 |
-| `station_wip` | 在製品 WIP |
-| `sim_result` | 模擬結果 |
-| `user_settings` | 使用者設定 |
-| `flow_share` | 流程分享 |
-
-## 部署
-
-1. 備份目前 Data Center Repository。
-2. 將本資料夾中的 `index.html` 放到 Data Center Repository 根目錄，取代舊版前端。
-3. 若原本已執行 `data_center_setup.sql`，且管理員總覽目前正常，這次只換前端即可，不必重建資料表，也不要執行任何 DROP／清空資料 SQL。
-4. 在 Main 的 `index.html` 搜尋 `DATA_CENTER_URL`，將預設文字改成 Data Center 的 GitHub Pages 完整網址。
-5. 使用同一個瀏覽器、同一個 `github.io` 主機先登入 Main（訪客也可以），再開啟 Data Center。若兩站不同主機／網域，瀏覽器不會共用 `localStorage` 登入狀態。
-6. Data Center 的返回主系統連結目前使用 `MAIN_URL='../new-chair/'`。若你的 Main Repository 路徑不是 `/new-chair/`，請將 `MAIN_URL` 改成 Main 的 GitHub Pages 完整網址。
-
-## 個人模式的資料庫前提
-
-主系統的六張資料表需具備 `owner` 欄位，並允許 `authenticated` 角色讀取本人資料，RLS 條件為 `owner = auth.uid()`。匿名訪客登入後使用 Supabase `authenticated` role，因此可依相同規則讀取自己的 UUID 資料。不要為了訪客模式開放 `anon` 角色讀取，也不要把 `service_role` 金鑰放進前端。
-
-若個人模式顯示「無個人讀取權」，請檢查該表的 `owner` 欄位、`authenticated` 的 SELECT 權限與本人資料 RLS policy；不需要放寬成讀取所有人的資料。
+## 注意事項
+- 一般使用者／訪客不會看到清空按鈕；即使手動呼叫 RPC，也會被資料庫管理員檢查拒絕。
+- 此操作會清除所有帳號在白名單資料表內的資料，不只管理員自己的資料。若其中有要保留的正式資料，請先匯出備份。
+- `sim_bom` 為選用資料表；若不存在會自動略過。
+- 若清空失敗並出現外鍵錯誤，請不要自行改成 `CASCADE`，先檢查外鍵依賴。
+- 尚未連線你的 Supabase 專案完成實際執行測試；前端 JavaScript 語法檢查需在部署前再驗證。
 
 ## 檔案
-
-- `index.html`：Data Center 前端（GitHub Pages 部署）。
-- `data_center_setup.sql`：管理員名單表與唯讀管理員 RPC。既有管理員總覽正常時不需要重複執行。
-- `README_部署說明.txt`：部署步驟與權限說明。
-
-## 驗證狀態
-
-已做前端 JavaScript 語法檢查；尚未連線到你的 Supabase 專案完成實際登入與資料讀取測試。部署後應分別用訪客帳號與管理員帳號測試，確認訪客只看到自己的資料、管理員維持原有總覽。
+- `index.html`：前端資料中心。
+- `data_center_setup.sql`：完整的非破壞性設定與函式定義（可建立／更新管理員資料表與 RPC；不會自動清除資料）。
+- `data_center_clear_test_data.sql`：供目前已部署版本更新 RPC 使用的 SQL。
+- `README_部署說明.txt`：快速部署說明。

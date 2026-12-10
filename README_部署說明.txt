@@ -1,20 +1,15 @@
-智椅工坊 Data Center v3｜訪客個人資料版部署說明
+智椅工坊 Data Center v4 部署說明
 
-1. 備份目前 Data Center GitHub Repository。
-2. 將本資料夾中的 index.html 放到 Data Center Repository 根目錄，取代舊版前端。
-3. 若原本已執行 data_center_setup.sql，且管理員資料總覽正常，這次只換前端即可；不必重建資料表，也不要執行 DROP／清空資料 SQL。
-4. 在 Main 的 index.html 搜尋 DATA_CENTER_URL，將預設文字換成 Data Center 的 GitHub Pages 完整網址。
-5. 使用同一個瀏覽器、同一個 github.io 主機先登入 Main（訪客或 Email 帳號皆可），再開啟 Data Center。
-6. Data Center 的 MAIN_URL 預設為 ../new-chair/。若 Main Repository 路徑不同，請改成 Main 的 GitHub Pages 完整網址。
+一、先備份目前的 Data Center Repository 與重要測試資料。
+二、在 Supabase SQL Editor 執行 data_center_clear_test_data.sql。此 SQL 不會自動刪資料、不含 DROP TABLE；它只建立／更新唯讀查詢函式與管理員專用清除函式。
+三、把 index.html 上傳至 Data Center GitHub Repository 根目錄並取代舊檔。
+四、用管理員帳號開啟資料中心，確認資料總覽正常。
+五、按「清空測試資料」，先閱讀警告，再輸入「清空測試資料」完成二次確認。
+六、按「重新掃描資料庫」，確認筆數變成 0。
 
-登入後的行為：
-- Data Center 管理員：沿用原本管理員 RPC，查看跨帳號總覽。
-- 訪客／一般使用者：自動切換「我的資料總覽」，只查詢 owner 等於目前登入 UUID 的資料，並同時受 Supabase RLS 保護。
-- 個人模式為唯讀，不會寫入、修改或刪除生產紀錄。
+清除範圍：event、station_flow、station_wip、sim_result、user_settings、flow_share，以及若存在的 sim_bom。此操作會清除所有帳號在這些表中的資料，不是只清除目前登入者。
+保留項目：Gmail／訪客登入帳號、data_center_admins 管理員名單、資料表和欄位、RLS 政策、登入設定。
 
-個人模式要求：六張來源表需有 owner 欄位；authenticated 角色具備 SELECT 權限；RLS policy 限制 owner = auth.uid()。Supabase Anonymous Auth 的訪客使用 authenticated role，因此能套用相同本人資料規則。不要開放 anon 讀取，也不要將 service_role key 放進前端。
+安全限制：清空動作由資料庫函式檢查 data_center_admins 管理員身分；訪客及一般使用者無權執行。函式不使用 CASCADE；若白名單外有外鍵依賴，清除會失敗並回滾，請勿自行改成 CASCADE。
 
-若看到「無個人讀取權」，檢查該資料表的 owner 欄位、authenticated SELECT 權限與本人資料 RLS policy。不要把權限改成所有人可讀。
-
-資料表：event、station_flow、station_wip、sim_result、user_settings、flow_share。
-前端 JavaScript 已通過語法檢查；尚未在你的 Supabase 專案上完成實際登入測試。
+注意：尚未在你的 Supabase 專案上做實際資料刪除測試。執行清空前請先匯出任何需要保留的資料。

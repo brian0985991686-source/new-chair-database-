@@ -15,7 +15,7 @@
 body{margin:0;background:radial-gradient(ellipse at 20% -10%,#1b3556 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Noto Sans TC",sans-serif}
 button,input,select{font:inherit}button{cursor:pointer;border:1px solid transparent;border-radius:10px;padding:10px 14px;background:var(--blue);color:#071626;font-weight:750}
 button.secondary{background:#213650;color:var(--text);border-color:#35506f}button.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
-button:disabled{opacity:.45;cursor:not-allowed}
+button:disabled{opacity:.45;cursor:not-allowed}button.danger{background:#ff8585;color:#2a1010;border-color:#ff8585}button.danger:hover{filter:brightness(1.06)}
 input,select{background:#0b1728;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
 a{color:var(--blue);text-decoration:none}
 header{position:sticky;top:0;z-index:20;background:#0b1627ed;backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
@@ -89,11 +89,11 @@ footer{padding:18px 0 35px;color:#6f85a1;font-size:10px}
 <main>
  <section id="overviewView">
   <div class="pagehead"><div><div class="eyebrow">SYSTEM OVERVIEW</div><h2>資料總覽</h2><div class="sub">以資料庫實際筆數與欄位結構呈現，不使用模擬數據。</div></div>
-   <div class="actions"><button class="secondary" id="reload">重新掃描資料庫</button><button id="exportAll">完整匯出 Excel</button></div></div>
+   <div class="actions"><button class="danger" id="clearTestData" style="display:none">清空測試資料</button><button class="secondary" id="reload">重新掃描資料庫</button><button id="exportAll">完整匯出 Excel</button></div></div>
   <div id="overviewStatus" class="notice" style="display:none;margin-bottom:13px"></div>
   <div class="kpis" id="kpis"></div>
   <div class="overviewgrid">
-   <section class="panel"><div class="sectionhead"><h3>資料表清單</h3><span class="pill">6 個來源</span></div><div class="tablecards" id="tableCards"></div></section>
+   <section class="panel"><div class="sectionhead"><h3>資料表清單</h3><span class="pill">7 個來源（sim_bom 若存在）</span></div><div class="tablecards" id="tableCards"></div></section>
    <section class="panel"><div class="sectionhead"><h3>資料量分布</h3><span class="tiny">依實際資料筆數</span></div><div class="barlist" id="barlist"></div></section>
   </div>
   <section class="panel"><div class="sectionhead"><h3>資料結構檢查</h3><span class="tiny">由 Supabase information_schema 取得</span></div><div id="schemaSummary" class="schema"></div></section>
@@ -111,7 +111,7 @@ footer{padding:18px 0 35px;color:#6f85a1;font-size:10px}
   </section>
   <section class="panel"><div class="sectionhead"><h3>資料表欄位字典</h3><span class="tiny">欄位名稱與資料型別</span></div><div id="schemaFields" class="schema"></div></section>
  </section>
- <footer>智椅工坊 Data Center · 唯讀資料瀏覽 · 所有統計均以資料庫回傳結果計算</footer>
+ <footer>智椅工坊 Data Center · 一般／訪客為個人唯讀；管理員可清除測試資料 · 所有統計均以資料庫回傳結果計算</footer>
 </main>
 </div>
 
@@ -125,7 +125,8 @@ const TABLES=[
  {name:'station_wip',label:'在製品 WIP',icon:'▤',desc:'工站投入量、產出量及在製品狀態'},
  {name:'sim_result',label:'模擬結果',icon:'⌁',desc:'模擬情境、產能、WIP 與減碳結果'},
  {name:'user_settings',label:'使用者設定',icon:'⚙',desc:'使用者保存的設定與參數 JSON'},
- {name:'flow_share',label:'流程分享',icon:'⇧',desc:'流程分享碼與分享設定資料'}
+ {name:'flow_share',label:'流程分享',icon:'⇧',desc:'流程分享碼與分享設定資料'},
+ {name:'sim_bom',label:'模擬 BOM',icon:'▧',desc:'模擬使用的物料清單與參數設定（若資料庫有此表）'}
 ];
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let auth=JSON.parse(localStorage.getItem('ie2auth')||'null'), overview=null, activeTable=null, page=0, cache={}, filteredRows=[], isPersonalMode=false;
@@ -167,6 +168,7 @@ function renderNav(){
  document.querySelectorAll('[data-table]').forEach(b=>b.onclick=()=>showTable(b.dataset.table));
 }
 function renderOverview(){
+ $('#clearTestData').style.display=isPersonalMode?'none':'inline-flex';
  const existing=overview.tables.filter(t=>t.exists&&t.accessible!==false),missing=overview.tables.filter(t=>!t.exists),blocked=overview.tables.filter(t=>t.accessible===false),total=existing.reduce((s,t)=>s+Number(t.count||0),0),fields=existing.reduce((s,t)=>s+(t.columns?.length||0),0);
  $('#kpis').innerHTML=[
   [isPersonalMode?'我的資料筆數':'資料總筆數',total.toLocaleString(),isPersonalMode?'只計算目前登入帳號／訪客 UUID':'六張來源表的資料列總和'],
@@ -230,6 +232,25 @@ async function exportTable(name){
 }
 async function exportExcel(names){
  const btn=$('#exportAll');btn.disabled=true;try{const wb=XLSX.utils.book_new();for(const name of names){const rows=await exportTable(name);const data=rows.map(x=>Object.fromEntries(Object.entries(x).map(([k,v])=>[k,v&&typeof v==='object'?JSON.stringify(v):v??''])));const ws=data.length?XLSX.utils.json_to_sheet(data):XLSX.utils.aoa_to_sheet([['此資料表目前沒有資料或不存在']]);XLSX.utils.book_append_sheet(wb,ws,name.slice(0,31))}XLSX.writeFile(wb,'智椅工坊_完整資料_'+new Date().toISOString().slice(0,10)+'.xlsx')}catch(e){alert('匯出失敗：'+e.message)}finally{btn.disabled=false}}
+$('#clearTestData').onclick=async()=>{
+ if(isPersonalMode){alert('個人／訪客模式沒有清空權限。');return;}
+ const ok=confirm('這會清除整個系統下列資料表的所有測試紀錄：event、station_flow、station_wip、sim_result、user_settings、flow_share，以及資料庫若存在的 sim_bom。\n\n不會刪除 Gmail／訪客登入帳號、資料表結構、RLS 權限或管理員名單。\n\n此操作無法復原，確定要繼續嗎？');
+ if(!ok)return;
+ const phrase=prompt('最後確認：請輸入「清空測試資料」才會執行。');
+ if(phrase!=='清空測試資料'){if(phrase!==null)alert('確認文字不正確，沒有刪除任何資料。');return;}
+ const btn=$('#clearTestData'),status=$('#overviewStatus');btn.disabled=true;btn.textContent='清空中…';
+ try{
+  const result=await rpc('admin_data_center_clear_test_data');
+  await loadOverview();
+  const details=Object.entries(result?.tables||{}).map(([name,count])=>name+'：'+Number(count).toLocaleString()+' 筆').join('；');
+  status.style.display='block';
+  status.textContent='清空完成。已移除 '+Number(result?.cleared_total||0).toLocaleString()+' 筆資料。'+(details?' 各表清除前筆數：'+details:'');
+  showOverview();
+ }catch(e){
+  status.style.display='block';
+  status.textContent='清空失敗，資料庫沒有回報成功：'+e.message+'。若錯誤提到 foreign key／外鍵，請先停止重試並把錯誤訊息交給我檢查。';
+ }finally{btn.disabled=false;btn.textContent='清空測試資料';}
+};
 $('#reload').onclick=async()=>{await loadOverview();if(activeTable)await loadTablePage()};
 $('#exportAll').onclick=()=>exportExcel(TABLES.map(t=>t.name));
 $('#exportCurrent').onclick=()=>exportExcel([activeTable]);
