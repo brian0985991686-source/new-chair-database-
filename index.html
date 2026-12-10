@@ -15,7 +15,10 @@
 body{margin:0;background:radial-gradient(ellipse at 20% -10%,#1b3556 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Noto Sans TC",sans-serif}
 button,input,select{font:inherit}button{cursor:pointer;border:1px solid transparent;border-radius:10px;padding:10px 14px;background:var(--blue);color:#071626;font-weight:750}
 button.secondary{background:#213650;color:var(--text);border-color:#35506f}button.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
-button:disabled{opacity:.45;cursor:not-allowed}button.danger{background:#ff8585;color:#2a1010;border-color:#ff8585}button.danger:hover{filter:brightness(1.06)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.danger{background:#7d2935;color:#fff;border:1px solid #b14a58}
+button.danger:hover{background:#963442}
+button.danger.small{padding:6px 9px;font-size:10px}
 input,select{background:#0b1728;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
 a{color:var(--blue);text-decoration:none}
 header{position:sticky;top:0;z-index:20;background:#0b1627ed;backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
@@ -53,6 +56,10 @@ th{position:sticky;top:0;background:#1d334e;color:#dce9f8;font-weight:750;z-inde
 tbody tr:hover td{background:#142740}td.clip{max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .detailrow td{background:#0a1626!important;white-space:normal}.json{white-space:pre-wrap;word-break:break-word;background:#081321;border:1px solid var(--line);border-radius:10px;padding:13px;max-height:420px;overflow:auto;color:#c6dbf3;font:11px/1.55 ui-monospace,monospace;max-width:100%}
 .rowtoggle{padding:5px 9px;font-size:10px;background:#203752;color:#d7e7f8;border:1px solid #365472}
+.row-select,#selectAllPage{width:16px;height:16px;accent-color:#78b7ff;cursor:pointer}
+#deleteToolbar{margin:8px 0 12px;padding:10px 12px;background:#241a22;border:1px solid #63313d;border-radius:10px}
+#selectedCount{color:#ffd2d7}
+td.actioncell{min-width:76px}
 .empty{padding:28px!important;text-align:center;color:var(--muted)}
 .schema{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
 .field{background:#0c192a;border:1px solid var(--line);border-radius:9px;padding:9px 10px;min-width:0}.field b{display:block;font-size:11px;overflow-wrap:anywhere}.field small{color:var(--muted);font-size:10px}
@@ -83,17 +90,17 @@ footer{padding:18px 0 35px;color:#6f85a1;font-size:10px}
  <button class="navbtn active" data-view="overview"><span class="ico">▦</span>資料總覽</button>
  <div class="navtitle">DATABASE TABLES</div>
  <div id="navTables"></div>
- <div class="asidefoot">唯讀管理模式<br>原始資料不會在此被修改或刪除。</div>
+ <div class="asidefoot">資料管理模式<br>管理員可刪除資料；訪客只能刪除自己的紀錄。</div>
 </aside>
 
 <main>
  <section id="overviewView">
   <div class="pagehead"><div><div class="eyebrow">SYSTEM OVERVIEW</div><h2>資料總覽</h2><div class="sub">以資料庫實際筆數與欄位結構呈現，不使用模擬數據。</div></div>
-   <div class="actions"><button class="danger" id="clearTestData" style="display:none">清空測試資料</button><button class="secondary" id="reload">重新掃描資料庫</button><button id="exportAll">完整匯出 Excel</button></div></div>
+   <div class="actions"><button class="secondary" id="reload">重新掃描資料庫</button><button id="exportAll">完整匯出 Excel</button></div></div>
   <div id="overviewStatus" class="notice" style="display:none;margin-bottom:13px"></div>
   <div class="kpis" id="kpis"></div>
   <div class="overviewgrid">
-   <section class="panel"><div class="sectionhead"><h3>資料表清單</h3><span class="pill">7 個來源（sim_bom 若存在）</span></div><div class="tablecards" id="tableCards"></div></section>
+   <section class="panel"><div class="sectionhead"><h3>資料表清單</h3><span class="pill">6 個來源</span></div><div class="tablecards" id="tableCards"></div></section>
    <section class="panel"><div class="sectionhead"><h3>資料量分布</h3><span class="tiny">依實際資料筆數</span></div><div class="barlist" id="barlist"></div></section>
   </div>
   <section class="panel"><div class="sectionhead"><h3>資料結構檢查</h3><span class="tiny">由 Supabase information_schema 取得</span></div><div id="schemaSummary" class="schema"></div></section>
@@ -106,12 +113,13 @@ footer{padding:18px 0 35px;color:#6f85a1;font-size:10px}
    <div class="sectionhead"><h3>欄位與篩選</h3><span id="tableStatus" class="status">準備載入</span></div>
    <div class="filters"><input id="search" type="search" placeholder="搜尋這張資料表的所有欄位…"><input id="dateFrom" type="date" aria-label="開始日期"><input id="dateTo" type="date" aria-label="結束日期"><select id="pageSize"><option>25</option><option selected>50</option><option>100</option><option>250</option></select><button class="secondary" id="applyFilter">套用篩選</button></div>
    <div class="meta"><span id="tableMeta">—</span><div class="toolbar"><button class="ghost" id="prev">上一頁</button><span id="pageInfo">—</span><button class="ghost" id="next">下一頁</button></div></div>
+   <div class="meta" id="deleteToolbar"><span id="selectedCount">已選取 0 筆（僅限目前頁面）</span><button class="danger" id="deleteSelected" disabled>刪除已選取資料</button></div>
    <div class="tablewrap"><table><thead id="thead"></thead><tbody id="tbody"><tr><td class="empty">選擇左側資料表</td></tr></tbody></table></div>
-   <p class="tiny">表格會依資料庫實際欄位自動產生。每筆資料可展開查看完整 JSON；欄位過多時可左右滑動，不會省略原始欄位。</p>
+   <p class="tiny">表格會依資料庫實際欄位自動產生。每筆資料可展開查看完整 JSON，也可逐筆刪除或勾選本頁多筆資料批次刪除。訪客及一般使用者只能刪除自己的資料；管理員依管理權限操作。</p>
   </section>
   <section class="panel"><div class="sectionhead"><h3>資料表欄位字典</h3><span class="tiny">欄位名稱與資料型別</span></div><div id="schemaFields" class="schema"></div></section>
  </section>
- <footer>智椅工坊 Data Center · 一般／訪客為個人唯讀；管理員可清除測試資料 · 所有統計均以資料庫回傳結果計算</footer>
+ <footer>智椅工坊 Data Center · 資料瀏覽與管理 · 刪除權限由 Supabase 資料庫端驗證</footer>
 </main>
 </div>
 
@@ -125,11 +133,10 @@ const TABLES=[
  {name:'station_wip',label:'在製品 WIP',icon:'▤',desc:'工站投入量、產出量及在製品狀態'},
  {name:'sim_result',label:'模擬結果',icon:'⌁',desc:'模擬情境、產能、WIP 與減碳結果'},
  {name:'user_settings',label:'使用者設定',icon:'⚙',desc:'使用者保存的設定與參數 JSON'},
- {name:'flow_share',label:'流程分享',icon:'⇧',desc:'流程分享碼與分享設定資料'},
- {name:'sim_bom',label:'模擬 BOM',icon:'▧',desc:'模擬使用的物料清單與參數設定（若資料庫有此表）'}
+ {name:'flow_share',label:'流程分享',icon:'⇧',desc:'流程分享碼與分享設定資料'}
 ];
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let auth=JSON.parse(localStorage.getItem('ie2auth')||'null'), overview=null, activeTable=null, page=0, cache={}, filteredRows=[], isPersonalMode=false;
+let auth=JSON.parse(localStorage.getItem('ie2auth')||'null'), overview=null, activeTable=null, page=0, cache={}, filteredRows=[], currentPageRows=[], isPersonalMode=false;
 async function token(){
  if(!auth?.at)throw Error('找不到主系統登入工作階段');
  if(Date.now()<auth.exp-60000)return auth.at;
@@ -168,7 +175,6 @@ function renderNav(){
  document.querySelectorAll('[data-table]').forEach(b=>b.onclick=()=>showTable(b.dataset.table));
 }
 function renderOverview(){
- $('#clearTestData').style.display=isPersonalMode?'none':'inline-flex';
  const existing=overview.tables.filter(t=>t.exists&&t.accessible!==false),missing=overview.tables.filter(t=>!t.exists),blocked=overview.tables.filter(t=>t.accessible===false),total=existing.reduce((s,t)=>s+Number(t.count||0),0),fields=existing.reduce((s,t)=>s+(t.columns?.length||0),0);
  $('#kpis').innerHTML=[
   [isPersonalMode?'我的資料筆數':'資料總筆數',total.toLocaleString(),isPersonalMode?'只計算目前登入帳號／訪客 UUID':'六張來源表的資料列總和'],
@@ -181,15 +187,43 @@ function renderOverview(){
  const max=Math.max(1,...existing.map(t=>Number(t.count||0)));
  $('#barlist').innerHTML=overview.tables.map(t=>`<div class="barrow"><span>${esc(t.label)}</span><div class="bartrack"><i style="width:${t.accessible===false?0:t.exists?Math.max(0,Number(t.count)/max*100):0}%"></i></div><b>${t.accessible===false?'—':t.exists?Number(t.count).toLocaleString():'—'}</b></div>`).join('');
  $('#schemaSummary').innerHTML=overview.tables.map(t=>`<div class="field"><b>${esc(t.label)} · ${t.columns?.length||0} 欄</b><small>${t.accessible===false?'目前帳號沒有此表的個人讀取權限':t.exists?t.columns.map(c=>esc(c.name)).join('、'):'資料表不存在'}</small></div>`).join('');
- if(isPersonalMode){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='訪客／一般使用者個人唯讀模式：只顯示目前登入 UUID 自己的資料，不會讀取其他人的紀錄。管理員登入仍使用原本的跨帳號管理總覽。'}
+ if(isPersonalMode){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='訪客／一般使用者個人資料模式：只顯示目前登入 UUID 自己的資料；可以刪除自己的紀錄，不能讀取或刪除其他人的資料。管理員登入仍使用原本的跨帳號管理總覽。'}
  else if(missing.length){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='注意：以下資料表目前不存在：'+missing.map(t=>t.name).join('、')+'。系統不會用假資料補齊。'}else{$('#overviewStatus').style.display='none'}
- if(isPersonalMode){$('#who').textContent=auth?.isAnonymous?'訪客｜個人資料':(auth?.email||'使用者')+'｜個人資料';$('#overviewView .eyebrow').textContent='PERSONAL DATA';$('#overviewView h2').textContent='我的資料總覽';$('#overviewView .sub').textContent='僅顯示目前登入帳號自己的資料；其他帳號的紀錄不會出現在這裡。';$('#exportAll').textContent='匯出我的資料 Excel';$('.asidefoot').innerHTML='個人唯讀模式<br>只讀取目前帳號／訪客自己的資料。';}
+ if(isPersonalMode){$('#who').textContent=auth?.isAnonymous?'訪客｜個人資料':(auth?.email||'使用者')+'｜個人資料';$('#overviewView .eyebrow').textContent='PERSONAL DATA';$('#overviewView h2').textContent='我的資料總覽';$('#overviewView .sub').textContent='僅顯示目前登入帳號自己的資料；可以刪除自己的紀錄，其他帳號的紀錄不會出現在這裡。';$('#exportAll').textContent='匯出我的資料 Excel';$('.asidefoot').innerHTML='個人資料模式<br>可刪除自己的紀錄，不會看到或刪除其他人的資料。';}
  renderNav();
 }
 function renderSchema(cols){$('#schemaFields').innerHTML=cols.map(c=>`<div class="field"><b>${esc(c.name)}</b><small>${esc(c.type)} · ${c.nullable?'可為空':'不可為空'}</small></div>`).join('')||'<div class="muted">沒有欄位資訊</div>'}
 function dateForRow(x){for(const [k,v] of Object.entries(x)){if(/(time|date|created|updated|finish|start)/i.test(k)&&v){const d=new Date(v);if(!isNaN(d))return d}}return null}
 function rowMatches(x){const q=$('#search').value.trim().toLowerCase();if(q&&!JSON.stringify(x).toLowerCase().includes(q))return false;const from=$('#dateFrom').value,to=$('#dateTo').value;if(from||to){const d=dateForRow(x);if(!d)return false;if(from&&d<new Date(from+'T00:00:00'))return false;if(to&&d>new Date(to+'T23:59:59'))return false}return true}
+async function deleteRowsFromPage(rows){
+ if(!activeTable||!rows.length)return;
+ const limit=250;
+ if(rows.length>limit){alert('單次最多刪除 250 筆，請分批操作。');return;}
+ const ok=confirm(`確定要從「${activeTable}」刪除 ${rows.length} 筆資料嗎？\n\n刪除後無法復原。`);
+ if(!ok)return;
+ const buttons=[...document.querySelectorAll('#deleteSelected,[data-delete]')];
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  const result=await rpc('data_center_delete_rows',{p_table:activeTable,p_rows:rows});
+  const deleted=Number(result?.deleted||0);
+  alert(`已成功刪除 ${deleted} 筆資料。`);
+  await loadOverview();
+  await loadTablePage();
+ }catch(e){
+  alert('刪除失敗：'+e.message+'\n\n請確認已在 Supabase 執行 data_center_delete_rows.sql，並重新整理資料中心。');
+  await loadTablePage();
+ }
+}
+function updateSelectionState(){
+ const checks=[...document.querySelectorAll('.row-select')];
+ const selected=checks.filter(x=>x.checked).length;
+ $('#selectedCount').textContent=`已選取 ${selected} 筆（僅限目前頁面）`;
+ $('#deleteSelected').disabled=selected===0;
+ const all=$('#selectAllPage');
+ if(all){all.checked=checks.length>0&&selected===checks.length;all.indeterminate=selected>0&&selected<checks.length;}
+}
 async function loadTablePage(){
+ currentPageRows=[];
  const t=tableInfo(activeTable);
  if(!t?.exists){$('#tableStatus').textContent='資料表不存在';$('#tbody').innerHTML='<tr><td class="empty">此資料表不存在於目前 Supabase public schema。</td></tr>';return}
  if(t.accessible===false){$('#tableStatus').textContent='目前帳號無讀取權';$('#tbody').innerHTML='<tr><td class="empty">此帳號沒有此資料表的個人讀取權限。</td></tr>';return}
@@ -210,12 +244,17 @@ async function loadTablePage(){
   }
   renderSchema(cols);
   const keys=cols.map(c=>c.name),part=hasFilter?filtered.slice(offset,offset+size):filtered;
+  currentPageRows=part;
   $('#tableMeta').textContent=`${activeTable}｜${hasFilter?'篩選後 '+total.toLocaleString()+' 筆 / ':'共 '}${Number(t.count).toLocaleString()} 筆｜${keys.length} 個欄位`;
   $('#pageInfo').textContent=`第 ${part.length?page+1:0} / ${Math.max(1,Math.ceil(total/size))} 頁`;
   $('#prev').disabled=page<=0;$('#next').disabled=offset+part.length>=total;
-  $('#thead').innerHTML='<tr><th>完整資料</th>'+keys.map(k=>`<th>${esc(k)}</th>`).join('')+'</tr>';
-  $('#tbody').innerHTML=part.length?part.map((x,i)=>`<tr><td><button class="rowtoggle" data-detail="${i}">檢視 JSON</button></td>${keys.map(k=>{let v=x[k],s=typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'—');return `<td class="clip" title="${esc(s)}">${esc(s.length>80?s.slice(0,80)+'…':s)}</td>`}).join('')}</tr><tr class="detailrow" id="detail-${i}" style="display:none"><td colspan="${keys.length+1}"><pre class="json">${esc(JSON.stringify(x,null,2))}</pre></td></tr>`).join(''):`<tr><td colspan="${keys.length+1}" class="empty">${rows.length?'沒有符合搜尋條件的資料':'目前帳號尚無此類資料'}</td></tr>`;
+  $('#thead').innerHTML='<tr><th><input type="checkbox" id="selectAllPage" aria-label="選取本頁全部資料"></th><th>完整資料</th>'+keys.map(k=>`<th>${esc(k)}</th>`).join('')+'<th>操作</th></tr>';
+  $('#tbody').innerHTML=part.length?part.map((x,i)=>`<tr><td><input type="checkbox" class="row-select" data-row="${i}" aria-label="選取第 ${i+1} 筆"></td><td><button class="rowtoggle" data-detail="${i}">檢視 JSON</button></td>${keys.map(k=>{let v=x[k],s=typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'—');return `<td class="clip" title="${esc(s)}">${esc(s.length>80?s.slice(0,80)+'…':s)}</td>`}).join('')}<td class="actioncell"><button class="danger small" data-delete="${i}">刪除</button></td></tr><tr class="detailrow" id="detail-${i}" style="display:none"><td colspan="${keys.length+3}"><pre class="json">${esc(JSON.stringify(x,null,2))}</pre></td></tr>`).join(''):`<tr><td colspan="${keys.length+3}" class="empty">${rows.length?'沒有符合搜尋條件的資料':'目前帳號尚無此類資料'}</td></tr>`;
   document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{const el=$('#detail-'+b.dataset.detail),open=el.style.display!=='none';el.style.display=open?'none':'table-row';b.textContent=open?'檢視 JSON':'收合 JSON'});
+  document.querySelectorAll('.row-select').forEach(b=>b.onchange=updateSelectionState);
+  const selectAll=$('#selectAllPage');if(selectAll)selectAll.onchange=()=>{document.querySelectorAll('.row-select').forEach(b=>b.checked=selectAll.checked);updateSelectionState()};
+  document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{const row=currentPageRows[Number(b.dataset.delete)];if(row)deleteRowsFromPage([row])});
+  updateSelectionState();
  }catch(e){$('#tableStatus').textContent='載入失敗：'+e.message;$('#tbody').innerHTML=`<tr><td class="empty">${esc(e.message)}</td></tr>`}
 }
 async function loadOverview(){const b=$('#reload');b.disabled=true;$('#overviewStatus').style.display='none';$('#overviewStatus').textContent='正在掃描資料庫…';try{
@@ -232,31 +271,13 @@ async function exportTable(name){
 }
 async function exportExcel(names){
  const btn=$('#exportAll');btn.disabled=true;try{const wb=XLSX.utils.book_new();for(const name of names){const rows=await exportTable(name);const data=rows.map(x=>Object.fromEntries(Object.entries(x).map(([k,v])=>[k,v&&typeof v==='object'?JSON.stringify(v):v??''])));const ws=data.length?XLSX.utils.json_to_sheet(data):XLSX.utils.aoa_to_sheet([['此資料表目前沒有資料或不存在']]);XLSX.utils.book_append_sheet(wb,ws,name.slice(0,31))}XLSX.writeFile(wb,'智椅工坊_完整資料_'+new Date().toISOString().slice(0,10)+'.xlsx')}catch(e){alert('匯出失敗：'+e.message)}finally{btn.disabled=false}}
-$('#clearTestData').onclick=async()=>{
- if(isPersonalMode){alert('個人／訪客模式沒有清空權限。');return;}
- const ok=confirm('這會清除整個系統下列資料表的所有測試紀錄：event、station_flow、station_wip、sim_result、user_settings、flow_share，以及資料庫若存在的 sim_bom。\n\n不會刪除 Gmail／訪客登入帳號、資料表結構、RLS 權限或管理員名單。\n\n此操作無法復原，確定要繼續嗎？');
- if(!ok)return;
- const phrase=prompt('最後確認：請輸入「清空測試資料」才會執行。');
- if(phrase!=='清空測試資料'){if(phrase!==null)alert('確認文字不正確，沒有刪除任何資料。');return;}
- const btn=$('#clearTestData'),status=$('#overviewStatus');btn.disabled=true;btn.textContent='清空中…';
- try{
-  const result=await rpc('admin_data_center_clear_test_data');
-  await loadOverview();
-  const details=Object.entries(result?.tables||{}).map(([name,count])=>name+'：'+Number(count).toLocaleString()+' 筆').join('；');
-  status.style.display='block';
-  status.textContent='清空完成。已移除 '+Number(result?.cleared_total||0).toLocaleString()+' 筆資料。'+(details?' 各表清除前筆數：'+details:'');
-  showOverview();
- }catch(e){
-  status.style.display='block';
-  status.textContent='清空失敗，資料庫沒有回報成功：'+e.message+'。若錯誤提到 foreign key／外鍵，請先停止重試並把錯誤訊息交給我檢查。';
- }finally{btn.disabled=false;btn.textContent='清空測試資料';}
-};
 $('#reload').onclick=async()=>{await loadOverview();if(activeTable)await loadTablePage()};
 $('#exportAll').onclick=()=>exportExcel(TABLES.map(t=>t.name));
 $('#exportCurrent').onclick=()=>exportExcel([activeTable]);
 $('#backOverview').onclick=showOverview;
 $('#prev').onclick=()=>{if(page>0){page--;loadTablePage()}};
 $('#next').onclick=()=>{page++;loadTablePage()};
+$('#deleteSelected').onclick=()=>{const rows=[...document.querySelectorAll('.row-select:checked')].map(b=>currentPageRows[Number(b.dataset.row)]).filter(Boolean);deleteRowsFromPage(rows)};
 $('#applyFilter').onclick=()=>{page=0;loadTablePage()};
 $('#search').addEventListener('keydown',e=>{if(e.key==='Enter'){page=0;loadTablePage()}});
 $('#dateFrom').onchange=()=>{page=0;loadTablePage()};

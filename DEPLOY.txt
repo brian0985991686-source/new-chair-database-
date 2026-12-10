@@ -1,0 +1,19 @@
+智椅工坊 Data Center v5｜網頁直接刪除版部署說明
+
+1. 先備份目前 Data Center GitHub Repository。
+2. 在 Supabase → SQL Editor 執行 data_center_delete_rows.sql。這份 SQL 只建立刪除函式，不會自動刪除任何資料。
+3. 將新版 index.html 放到 Data Center GitHub Repository 根目錄，取代舊版。
+4. 等 GitHub Pages 更新後，使用同一瀏覽器登入 Main，再開啟 Data Center。
+5. 點進 event 等資料表：每筆資料最右側有「刪除」按鈕；左側勾選多筆後，可按「刪除已選取資料」。每次最多 250 筆且只作用於目前頁面已勾選項目。
+
+權限：
+- Data Center 管理員可刪除白名單資料表中的指定資料。
+- 訪客／一般使用者只能刪除 owner = auth.uid() 的本人紀錄。
+- 刪除權限由 Supabase RPC 再檢查，不能只靠前端按鈕控制。
+
+本次不是整庫清空功能；不會刪除登入帳號、資料表、欄位、RLS 或管理員名單。
+若已經能正常使用既有資料中心，這次只需要執行 data_center_delete_rows.sql 和更新 index.html，不要重建資料庫，也不要執行 DROP TABLE。
+
+若按刪除後顯示外鍵限制錯誤，先保留錯誤訊息，不要自行加入 CASCADE；先確認資料關聯再處理。
+
+前端語法檢查已通過，尚未在你的 Supabase 專案做實際刪除測試。請先用一筆不需要保留的測試紀錄驗證。

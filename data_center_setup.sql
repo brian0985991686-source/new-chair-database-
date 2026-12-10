@@ -1,7 +1,7 @@
 -- 智椅工坊 Data Center v3
--- Main 業務資料表的唯讀管理 RPC，以及管理員專用清空測試資料 RPC。
+-- 六張 Main 實際使用的雲端資料表；唯讀管理員 RPC。
 -- 執行前確認管理員已在 Supabase Auth 註冊。
--- 本檔僅建立／更新函式；不會自動清除資料。只有管理員手動呼叫清空 RPC 才會刪除測試資料。
+-- 不會修改或刪除六張來源資料表中的任何資料。
 
 create table if not exists public.data_center_admins (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -50,8 +50,7 @@ begin
       ('station_wip','在製品 WIP'),
       ('sim_result','模擬結果'),
       ('user_settings','使用者設定'),
-      ('flow_share','流程分享'),
-      ('sim_bom','模擬 BOM')
+      ('flow_share','流程分享')
     ) as t(table_name, label)
   loop
     v_exists := to_regclass(format('public.%I', v_table)) is not null;
@@ -125,7 +124,7 @@ begin
 
   if p_table not in (
     'event','station_flow','station_wip',
-    'sim_result','user_settings','flow_share','sim_bom'
+    'sim_result','user_settings','flow_share'
   ) then
     raise exception '不允許讀取此資料表';
   end if;
@@ -186,69 +185,5 @@ revoke all on function public.admin_data_center_table(text, integer, integer) fr
 
 grant execute on function public.admin_data_center_overview() to authenticated;
 grant execute on function public.admin_data_center_table(text, integer, integer) to authenticated;
-
-notify pgrst, 'reload schema';
-
-
--- 管理員專用：清除所有測試業務資料，不刪除 Auth 帳號、資料表、RLS 或管理員名單。
--- 僅處理白名單內的七張資料表；sim_bom 不存在時會自動略過。
--- 不使用 CASCADE：若白名單外有外鍵參照，TRUNCATE 會安全失敗且整筆交易回滾。
-create or replace function public.admin_data_center_clear_test_data()
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, auth, pg_catalog
-as $$
-declare
-  v_table text;
-  v_tables text[] := array[
-    'event', 'station_flow', 'station_wip', 'sim_result',
-    'user_settings', 'flow_share', 'sim_bom'
-  ];
-  v_target_sql text;
-  v_count bigint;
-  v_total bigint := 0;
-  v_counts jsonb := '{}'::jsonb;
-begin
-  if auth.uid() is null then
-    raise exception '請先登入';
-  end if;
-
-  if not exists (
-    select 1 from public.data_center_admins a where a.user_id = auth.uid()
-  ) then
-    raise exception 'FORBIDDEN: 只有 Data Center 管理員可以清空測試資料';
-  end if;
-
-  -- 先記錄清除前筆數，供前端顯示；缺少的選用資料表會略過。
-  foreach v_table in array v_tables loop
-    if to_regclass(format('%I.%I', 'public', v_table)) is not null then
-      execute format('select count(*) from %I.%I', 'public', v_table)
-        into v_count;
-      v_counts := v_counts || jsonb_build_object(v_table, v_count);
-      v_total := v_total + v_count;
-    end if;
-  end loop;
-
-  select string_agg(format('%I.%I', 'public', t), ', ' order by ord)
-    into v_target_sql
-  from unnest(v_tables) with ordinality as x(t, ord)
-  where to_regclass(format('%I.%I', 'public', t)) is not null;
-
-  if v_target_sql is not null then
-    execute 'TRUNCATE TABLE ' || v_target_sql || ' RESTART IDENTITY';
-  end if;
-
-  return jsonb_build_object(
-    'success', true,
-    'cleared_total', v_total,
-    'tables', v_counts,
-    'cleared_at', now()
-  );
-end;
-$$;
-
-revoke all on function public.admin_data_center_clear_test_data() from public, anon;
-grant execute on function public.admin_data_center_clear_test_data() to authenticated;
 
 notify pgrst, 'reload schema';

@@ -1,32 +1,38 @@
-# 智椅工坊 Data Center v4（訪客個人資料＋管理員清空測試資料）
+# 智椅工坊 Data Center v5（網頁直接刪除版）
 
-## 版本功能
-- 管理員：跨帳號資料總覽、資料表瀏覽與匯出，並可使用「清空測試資料」功能。
-- 訪客／一般使用者：只查看目前登入 UUID 自己的資料，唯讀且沒有清空權限。
-- 支援 `event`、`station_flow`、`station_wip`、`sim_result`、`user_settings`、`flow_share`；若資料庫存在 `sim_bom`，也會列入總覽與清除範圍。
+這版不是「整庫清空」工具，而是在資料表清單中加入逐筆刪除與本頁批次刪除。
 
-## 清除範圍與保留項目
-管理員按下清空按鈕並完成兩階段確認後，會清空以上白名單資料表的所有資料（包含所有帳號的測試資料，不限目前登入者）。不會刪除 Supabase Auth 的 Gmail／訪客登入帳號、`data_center_admins` 管理員名單、資料表結構、欄位、RLS 政策或登入工作階段。
+## 網頁上的刪除操作
 
-清除使用資料庫端 `SECURITY DEFINER` 函式，並在資料庫端驗證目前 `auth.uid()` 是否位於 `data_center_admins`。前端隱藏按鈕只是介面處理，不是安全邊界。函式不使用 `CASCADE`；若有白名單以外的外鍵表參照來源資料表，資料庫會拒絕清除並回滾，不會擅自刪除其他表。
+- 每一筆資料列最右側有「刪除」按鈕，可刪除單筆紀錄。
+- 表格最左側可勾選多筆資料，再按「刪除已選取資料」批次刪除。
+- 批次操作僅限目前頁面已勾選的資料，每次最多 250 筆。
+- 刪除前會跳出確認視窗；成功後會重新讀取資料總覽與目前資料表。
+
+## 權限規則
+
+- **Data Center 管理員**：可刪除白名單資料表中的指定紀錄。
+- **訪客／一般使用者**：只可刪除 `owner = auth.uid()` 的本人紀錄。資料庫函式會再次檢查，不信任前端傳入的使用者身分。
+- 沒有 `owner` 欄位的資料表，訪客／一般使用者不能刪除；只有管理員可依管理權限操作。
+- 刪除功能不會刪除登入帳號、資料表、欄位、RLS 政策或管理員名單。
+- 這個版本不會自動清空整張資料表，也不提供一鍵刪除全部資料。
+
+## 涵蓋資料表
+
+`event`、`station_flow`、`station_wip`、`sim_result`、`user_settings`、`flow_share`。
 
 ## 部署步驟
-1. 備份目前 Data Center GitHub Repository。
-2. 在 Supabase SQL Editor 執行本資料夾的 `data_center_clear_test_data.sql`。此 SQL 只建立／更新 RPC，不會在執行時自動刪除資料，也不含 DROP TABLE。
-3. 將本資料夾 `index.html` 上傳到 Data Center GitHub Repository 根目錄，取代舊版。
-4. 等 GitHub Pages 更新，使用管理員帳號登入資料中心。
-5. 確認總覽可正常讀取後，按「清空測試資料」，閱讀警告並輸入指定文字完成確認。
-6. 清除後按「重新掃描資料庫」，確認來源資料筆數歸零。
 
-## 注意事項
-- 一般使用者／訪客不會看到清空按鈕；即使手動呼叫 RPC，也會被資料庫管理員檢查拒絕。
-- 此操作會清除所有帳號在白名單資料表內的資料，不只管理員自己的資料。若其中有要保留的正式資料，請先匯出備份。
-- `sim_bom` 為選用資料表；若不存在會自動略過。
-- 若清空失敗並出現外鍵錯誤，請不要自行改成 `CASCADE`，先檢查外鍵依賴。
-- 尚未連線你的 Supabase 專案完成實際執行測試；前端 JavaScript 語法檢查需在部署前再驗證。
+1. 先備份目前 Data Center GitHub Repository。
+2. 在 Supabase → SQL Editor 執行本資料夾的 `data_center_delete_rows.sql`。這段 SQL 只建立／更新刪除函式，不會在執行時刪除任何資料。
+3. 將本資料夾的 `index.html` 上傳到 Data Center GitHub Repository 根目錄，取代舊版。
+4. 使用同一瀏覽器登入 Main，再開啟 Data Center。
+5. 進入 `event` 等資料表，即可在每筆資料最右側按「刪除」，或勾選本頁多筆後批次刪除。
 
-## 檔案
-- `index.html`：前端資料中心。
-- `data_center_setup.sql`：完整的非破壞性設定與函式定義（可建立／更新管理員資料表與 RPC；不會自動清除資料）。
-- `data_center_clear_test_data.sql`：供目前已部署版本更新 RPC 使用的 SQL。
-- `README_部署說明.txt`：快速部署說明。
+如果現有管理員資料總覽已正常，**不需要重建資料庫，也不要執行 DROP TABLE 或整庫清空 SQL**。`data_center_setup.sql` 是原本的資料中心安裝腳本，本次通常只需要新增執行 `data_center_delete_rows.sql`。
+
+## 注意
+
+刪除是永久操作。若資料表之間有外鍵限制，或其他資料庫限制阻止刪除，網頁會顯示錯誤，不會自行使用 CASCADE 強制刪除相依資料。先以一筆測試紀錄驗證，再做批次刪除。
+
+前端 JavaScript 已做語法檢查；尚未連線至你的 Supabase 專案完成實際刪除測試。
