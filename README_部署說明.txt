@@ -1,25 +1,20 @@
-智椅工坊 Data Center v3 部署說明
+智椅工坊 Data Center v3｜訪客個人資料版部署說明
 
-1. 先備份目前 Data Center GitHub Repository。
-2. 將 index.html 與 data_center_setup.sql 放在 Repository 根目錄。
-3. Supabase > SQL Editor > New query，貼上並執行 data_center_setup.sql。
-4. 確認 SQL 執行成功後，等待 GitHub Pages 更新。
-5. 使用原本 Main 登入過的同一個瀏覽器開啟 Data Center。兩站同為 github.io 網域時，localStorage 可共用同源儲存。
-6. 若 Main 與 Data Center 使用不同主機/網域，登入工作階段不會共用；需另做獨立登入流程。
+1. 備份目前 Data Center GitHub Repository。
+2. 將本資料夾中的 index.html 放到 Data Center Repository 根目錄，取代舊版前端。
+3. 若原本已執行 data_center_setup.sql，且管理員資料總覽正常，這次只換前端即可；不必重建資料表，也不要執行 DROP／清空資料 SQL。
+4. 在 Main 的 index.html 搜尋 DATA_CENTER_URL，將預設文字換成 Data Center 的 GitHub Pages 完整網址。
+5. 使用同一個瀏覽器、同一個 github.io 主機先登入 Main（訪客或 Email 帳號皆可），再開啟 Data Center。
+6. Data Center 的 MAIN_URL 預設為 ../new-chair/。若 Main Repository 路徑不同，請改成 Main 的 GitHub Pages 完整網址。
 
-本版以 Main 原始程式碼中實際呼叫的六張 Supabase public 資料表為範圍：
-event, station_flow, station_wip, sim_result, user_settings, flow_share。
+登入後的行為：
+- Data Center 管理員：沿用原本管理員 RPC，查看跨帳號總覽。
+- 訪客／一般使用者：自動切換「我的資料總覽」，只查詢 owner 等於目前登入 UUID 的資料，並同時受 Supabase RLS 保護。
+- 個人模式為唯讀，不會寫入、修改或刪除生產紀錄。
 
-RPC：
-- admin_data_center_overview()
-- admin_data_center_table(p_table, p_limit, p_offset)
+個人模式要求：六張來源表需有 owner 欄位；authenticated 角色具備 SELECT 權限；RLS policy 限制 owner = auth.uid()。Supabase Anonymous Auth 的訪客使用 authenticated role，因此能套用相同本人資料規則。不要開放 anon 讀取，也不要將 service_role key 放進前端。
 
-本版使用分頁讀取，避免一次把所有資料塞入單一 JSON 回應。
-完整 Excel 匯出會逐頁讀取所選資料表的所有資料列。
-只讀，不提供修改或刪除來源資料的功能。
+若看到「無個人讀取權」，檢查該資料表的 owner 欄位、authenticated SELECT 權限與本人資料 RLS policy。不要把權限改成所有人可讀。
 
-注意：
-- 管理員 Email 必須已註冊於 Supabase Auth。
-- 如果 Main 專案未建立某張資料表，總覽會明確標示「不存在」，不會用假資料補齊。
-- 資料表欄位會從 information_schema 動態取得，不假設固定欄位名稱。
-- 尚未在使用者的 Supabase 專案上實際執行驗證；部署後請依頁面錯誤訊息確認權限與資料表存在狀況。
+資料表：event、station_flow、station_wip、sim_result、user_settings、flow_share。
+前端 JavaScript 已通過語法檢查；尚未在你的 Supabase 專案上完成實際登入測試。

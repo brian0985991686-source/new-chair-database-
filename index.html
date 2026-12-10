@@ -72,8 +72,8 @@ footer{padding:18px 0 35px;color:#6f85a1;font-size:10px}
 </div></header>
 
 <section id="login" class="panel" style="display:none">
- <div class="eyebrow">ADMIN ACCESS</div><h2>管理員登入狀態</h2>
- <p class="muted">此資料中心沿用主系統的 Supabase 登入工作階段。請先在主系統登入，再返回此頁重新整理。</p>
+ <div class="eyebrow">ACCOUNT ACCESS</div><h2>登入狀態</h2>
+ <p class="muted">此資料中心沿用主系統的 Supabase 登入工作階段。請先在主系統登入（包含訪客模式），再返回此頁重新整理。</p>
  <button id="goMain">前往主系統</button>
 </section>
 
@@ -128,75 +128,104 @@ const TABLES=[
  {name:'flow_share',label:'流程分享',icon:'⇧',desc:'流程分享碼與分享設定資料'}
 ];
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let auth=JSON.parse(localStorage.getItem('ie2auth')||'null'), overview=null, activeTable=null, page=0, cache={}, filteredRows=[];
+let auth=JSON.parse(localStorage.getItem('ie2auth')||'null'), overview=null, activeTable=null, page=0, cache={}, filteredRows=[], isPersonalMode=false;
 async function token(){
  if(!auth?.at)throw Error('找不到主系統登入工作階段');
  if(Date.now()<auth.exp-60000)return auth.at;
  const r=await fetch(SB+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:auth.rt})});
  if(!r.ok){localStorage.removeItem('ie2auth');throw Error('登入已過期，請先回主系統登入');}
- const j=await r.json();auth={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,email:j.user?.email,uid:j.user?.id};localStorage.setItem('ie2auth',JSON.stringify(auth));return auth.at;
+ const j=await r.json();auth={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,email:j.user?.email,uid:j.user?.id,isAnonymous:!!(j.user?.is_anonymous||j.user?.app_metadata?.provider==='anonymous')};localStorage.setItem('ie2auth',JSON.stringify(auth));return auth.at;
 }
 async function rpc(name,args={}){
  const t=await token(),r=await fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(args)});
  let j;try{j=await r.json()}catch{j=null}if(!r.ok)throw Error(j?.message||j?.details||j?.hint||('讀取失敗 HTTP '+r.status));return j;
 }
+// 個人模式直接查詢目前帳號自己的 owner UUID；Supabase RLS 仍會再做一次權限限制。
+async function ownRows(name,limit=50,offset=0){
+ if(!auth?.uid)throw Error('登入工作階段缺少使用者 UUID，請回主系統重新登入。');
+ const t=await token();
+ const url=SB+'/rest/v1/'+encodeURIComponent(name)+'?select=*&owner=eq.'+encodeURIComponent(auth.uid)+'&limit='+limit+'&offset='+offset;
+ const r=await fetch(url,{headers:{apikey:KEY,Authorization:'Bearer '+t,Prefer:'count=exact'}});
+ let rows=[];try{rows=await r.json()}catch{}
+ if(!r.ok)throw Error(rows?.message||rows?.details||('個人資料讀取失敗 HTTP '+r.status));
+ const cr=r.headers.get('content-range')||'',m=cr.match(/\/(\d+|\*)$/),total=m&&m[1]!=='*'?Number(m[1]):rows.length;
+ return {rows:Array.isArray(rows)?rows:[],total,columns:(rows[0]?Object.keys(rows[0]):[]).map((name,i)=>({name,type:'由資料內容辨識',nullable:true,ordinal:i+1}))};
+}
+async function buildPersonalOverview(){
+ const tables=await Promise.all(TABLES.map(async t=>{
+  try{const r=await ownRows(t.name,1,0);return {name:t.name,label:t.label,exists:true,accessible:true,count:r.total,columns:r.columns};}
+  catch(e){return {name:t.name,label:t.label,exists:true,accessible:false,count:0,columns:[],error:e.message};}
+ }));
+ if(!tables.some(t=>t.accessible))throw Error('目前帳號無法讀取個人資料表。請確認 Supabase 已對 authenticated 開啟本人資料的 SELECT 權限，且各表有 owner 欄位。');
+ return {generated_at:new Date().toISOString(),tables};
+}
 function tableInfo(n){return overview?.tables?.find(x=>x.name===n)}
 function showOverview(){activeTable=null;$('#overviewView').style.display='block';$('#tableView').style.display='none';document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.view==='overview'))}
 function showTable(n){activeTable=n;page=0;$('#overviewView').style.display='none';$('#tableView').style.display='block';document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.table===n));const t=TABLES.find(x=>x.name===n);$('#tableTitle').textContent=t.label;$('#tableDesc').textContent=t.desc+' · '+n;$('#search').value='';$('#dateFrom').value='';$('#dateTo').value='';loadTablePage()}
 function renderNav(){
- $('#navTables').innerHTML=TABLES.map(t=>{const i=tableInfo(t.name);return `<button class="navbtn" data-table="${t.name}"><span class="ico">${t.icon}</span>${esc(t.label)}<span class="count">${i?.exists?Number(i.count).toLocaleString():'—'}</span></button>`}).join('');
+ $('#navTables').innerHTML=TABLES.filter(t=>tableInfo(t.name)?.accessible!==false).map(t=>{const i=tableInfo(t.name);return `<button class="navbtn" data-table="${t.name}"><span class="ico">${t.icon}</span>${esc(t.label)}<span class="count">${i?.exists?Number(i.count).toLocaleString():'—'}</span></button>`}).join('');
  document.querySelectorAll('[data-table]').forEach(b=>b.onclick=()=>showTable(b.dataset.table));
 }
 function renderOverview(){
- const existing=overview.tables.filter(t=>t.exists),missing=overview.tables.filter(t=>!t.exists),total=existing.reduce((s,t)=>s+Number(t.count||0),0),fields=existing.reduce((s,t)=>s+(t.columns?.length||0),0);
+ const existing=overview.tables.filter(t=>t.exists&&t.accessible!==false),missing=overview.tables.filter(t=>!t.exists),blocked=overview.tables.filter(t=>t.accessible===false),total=existing.reduce((s,t)=>s+Number(t.count||0),0),fields=existing.reduce((s,t)=>s+(t.columns?.length||0),0);
  $('#kpis').innerHTML=[
-  ['資料總筆數',total.toLocaleString(),'六張來源表的資料列總和'],
-  ['資料表數量',existing.length+' / 6','存在且可讀取的資料表'],
-  ['欄位總數',fields.toLocaleString(),'依資料庫結構統計'],
-  ['缺少資料表',missing.length+' 張',missing.length?'請檢查 Main 建表設定':'六張資料表均存在']
- ].map((x,i)=>`<div class="kpi"><div class="label">${x[0]}</div><strong style="${i===3&&missing.length?'color:var(--amber)':''}">${x[1]}</strong><small>${x[2]}</small></div>`).join('');
- $('#tableCards').innerHTML=overview.tables.map(t=>`<button class="tablecard" data-card="${t.name}"><div class="tablecardtop"><b>${esc(t.label)}</b><span class="pill">${t.exists?'可讀取':'不存在'}</span></div><strong>${t.exists?Number(t.count).toLocaleString():'—'}</strong><small>${t.name} · ${t.columns?.length||0} 個欄位</small></button>`).join('');
+  [isPersonalMode?'我的資料筆數':'資料總筆數',total.toLocaleString(),isPersonalMode?'只計算目前登入帳號／訪客 UUID':'六張來源表的資料列總和'],
+  ['可讀取資料表',existing.length+' / '+TABLES.length,'依目前登入身分可讀取的資料表'],
+  ['欄位總數',fields.toLocaleString(),'依可讀取資料內容統計'],
+  [isPersonalMode?'無個人讀取權':'缺少資料表',isPersonalMode?blocked.length+' 張':missing.length+' 張',isPersonalMode?'請檢查該表 SELECT 權限與 owner 欄位':(missing.length?'請檢查 Main 建表設定':'六張資料表均存在')]
+ ].map((x,i)=>`<div class="kpi"><div class="label">${x[0]}</div><strong>${x[1]}</strong><small>${x[2]}</small></div>`).join('');
+ $('#tableCards').innerHTML=overview.tables.map(t=>`<button class="tablecard" data-card="${t.name}" ${t.accessible===false?'disabled':''}><div class="tablecardtop"><b>${esc(t.label)}</b><span class="pill">${t.accessible===false?'無讀取權':t.exists?'可讀取':'不存在'}</span></div><strong>${t.accessible===false?'—':t.exists?Number(t.count).toLocaleString():'—'}</strong><small>${t.name} · ${t.columns?.length||0} 個可辨識欄位</small></button>`).join('');
  document.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>showTable(b.dataset.card));
  const max=Math.max(1,...existing.map(t=>Number(t.count||0)));
- $('#barlist').innerHTML=overview.tables.map(t=>`<div class="barrow"><span>${esc(t.label)}</span><div class="bartrack"><i style="width:${t.exists?Math.max(0,Number(t.count)/max*100):0}%"></i></div><b>${t.exists?Number(t.count).toLocaleString():'—'}</b></div>`).join('');
- $('#schemaSummary').innerHTML=overview.tables.map(t=>`<div class="field"><b>${esc(t.label)} · ${t.columns?.length||0} 欄</b><small>${t.exists?t.columns.map(c=>esc(c.name)).join('、'):'資料表不存在'}</small></div>`).join('');
- if(missing.length){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='注意：以下資料表目前不存在：'+missing.map(t=>t.name).join('、')+'。系統不會用假資料補齊。'}else{$('#overviewStatus').style.display='none'}
+ $('#barlist').innerHTML=overview.tables.map(t=>`<div class="barrow"><span>${esc(t.label)}</span><div class="bartrack"><i style="width:${t.accessible===false?0:t.exists?Math.max(0,Number(t.count)/max*100):0}%"></i></div><b>${t.accessible===false?'—':t.exists?Number(t.count).toLocaleString():'—'}</b></div>`).join('');
+ $('#schemaSummary').innerHTML=overview.tables.map(t=>`<div class="field"><b>${esc(t.label)} · ${t.columns?.length||0} 欄</b><small>${t.accessible===false?'目前帳號沒有此表的個人讀取權限':t.exists?t.columns.map(c=>esc(c.name)).join('、'):'資料表不存在'}</small></div>`).join('');
+ if(isPersonalMode){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='訪客／一般使用者個人唯讀模式：只顯示目前登入 UUID 自己的資料，不會讀取其他人的紀錄。管理員登入仍使用原本的跨帳號管理總覽。'}
+ else if(missing.length){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='注意：以下資料表目前不存在：'+missing.map(t=>t.name).join('、')+'。系統不會用假資料補齊。'}else{$('#overviewStatus').style.display='none'}
+ if(isPersonalMode){$('#who').textContent=auth?.isAnonymous?'訪客｜個人資料':(auth?.email||'使用者')+'｜個人資料';$('#overviewView .eyebrow').textContent='PERSONAL DATA';$('#overviewView h2').textContent='我的資料總覽';$('#overviewView .sub').textContent='僅顯示目前登入帳號自己的資料；其他帳號的紀錄不會出現在這裡。';$('#exportAll').textContent='匯出我的資料 Excel';$('.asidefoot').innerHTML='個人唯讀模式<br>只讀取目前帳號／訪客自己的資料。';}
  renderNav();
 }
 function renderSchema(cols){$('#schemaFields').innerHTML=cols.map(c=>`<div class="field"><b>${esc(c.name)}</b><small>${esc(c.type)} · ${c.nullable?'可為空':'不可為空'}</small></div>`).join('')||'<div class="muted">沒有欄位資訊</div>'}
 function dateForRow(x){for(const [k,v] of Object.entries(x)){if(/(time|date|created|updated|finish|start)/i.test(k)&&v){const d=new Date(v);if(!isNaN(d))return d}}return null}
 function rowMatches(x){const q=$('#search').value.trim().toLowerCase();if(q&&!JSON.stringify(x).toLowerCase().includes(q))return false;const from=$('#dateFrom').value,to=$('#dateTo').value;if(from||to){const d=dateForRow(x);if(!d)return false;if(from&&d<new Date(from+'T00:00:00'))return false;if(to&&d>new Date(to+'T23:59:59'))return false}return true}
 async function loadTablePage(){
- const t=tableInfo(activeTable);if(!t?.exists){$('#tableStatus').textContent='資料表不存在';$('#tbody').innerHTML='<tr><td class="empty">此資料表不存在於目前 Supabase public schema。</td></tr>';return}
- const size=Number($('#pageSize').value),hasFilter=!!($('#search').value.trim()||$('#dateFrom').value||$('#dateTo').value);
- $('#tableStatus').textContent=hasFilter?'正在搜尋整張資料表…':'正在讀取…';
+ const t=tableInfo(activeTable);
+ if(!t?.exists){$('#tableStatus').textContent='資料表不存在';$('#tbody').innerHTML='<tr><td class="empty">此資料表不存在於目前 Supabase public schema。</td></tr>';return}
+ if(t.accessible===false){$('#tableStatus').textContent='目前帳號無讀取權';$('#tbody').innerHTML='<tr><td class="empty">此帳號沒有此資料表的個人讀取權限。</td></tr>';return}
+ const size=Number($('#pageSize').value),offset=page*size,hasFilter=!!($('#search').value.trim()||$('#dateFrom').value||$('#dateTo').value);
+ $('#tableStatus').textContent=hasFilter?'正在搜尋目前帳號的資料…':'正在讀取…';
  try{
   let result,rows=[],cols=[],total=Number(t.count||0),filtered=[];
+  const fetchPage=async(off,lim)=>isPersonalMode?await ownRows(activeTable,lim,off):await rpc('admin_data_center_table',{p_table:activeTable,p_limit:lim,p_offset:off});
   if(hasFilter){
-   // 搜尋/日期篩選會逐頁讀取整張表，避免只搜尋目前頁面而漏掉其他資料。
-   const all=[];for(let off=0;off<total;off+=1000){const r=await rpc('admin_data_center_table',{p_table:activeTable,p_limit:1000,p_offset:off});all.push(...(r.rows||[]));if(r.columns?.length)cols=r.columns}
-   rows=all;filtered=rows.filter(rowMatches);total=filtered.length;
-   $('#tableStatus').textContent=`全表搜尋完成 · ${rows.length.toLocaleString()} 筆已檢查`;
+   const all=[];for(let off=0;off<total;off+=1000){const r=await fetchPage(off,1000);all.push(...(r.rows||[]));if(r.columns?.length)cols=r.columns;}
+   rows=all;if(!cols.length&&rows[0])cols=Object.keys(rows[0]).map((name,i)=>({name,type:'由資料內容辨識',nullable:true,ordinal:i+1}));
+   filtered=rows.filter(rowMatches);total=filtered.length;
+   $('#tableStatus').textContent=`搜尋完成 · 已檢查 ${rows.length.toLocaleString()} 筆目前可見資料`;
   }else{
-   result=await rpc('admin_data_center_table',{p_table:activeTable,p_limit:size,p_offset:page*size});
-   rows=result.rows||[];cols=result.columns||[];filtered=rows;
-   $('#tableStatus').textContent='讀取成功 · '+Number(result.total).toLocaleString()+' 筆';
+   result=await fetchPage(offset,size);rows=result.rows||[];cols=result.columns?.length?result.columns:(rows[0]?Object.keys(rows[0]).map((name,i)=>({name,type:'由資料內容辨識',nullable:true,ordinal:i+1})):[]);filtered=rows;
+   total=isPersonalMode?Number(result.total??t.count??0):Number(result.total??t.count??0);
+   $('#tableStatus').textContent='讀取成功 · '+total.toLocaleString()+' 筆';
   }
   renderSchema(cols);
-  const keys=cols.map(c=>c.name),offset=page*size,part=hasFilter?filtered.slice(offset,offset+size):filtered;
+  const keys=cols.map(c=>c.name),part=hasFilter?filtered.slice(offset,offset+size):filtered;
   $('#tableMeta').textContent=`${activeTable}｜${hasFilter?'篩選後 '+total.toLocaleString()+' 筆 / ':'共 '}${Number(t.count).toLocaleString()} 筆｜${keys.length} 個欄位`;
   $('#pageInfo').textContent=`第 ${part.length?page+1:0} / ${Math.max(1,Math.ceil(total/size))} 頁`;
   $('#prev').disabled=page<=0;$('#next').disabled=offset+part.length>=total;
   $('#thead').innerHTML='<tr><th>完整資料</th>'+keys.map(k=>`<th>${esc(k)}</th>`).join('')+'</tr>';
-  $('#tbody').innerHTML=part.length?part.map((x,i)=>`<tr><td><button class="rowtoggle" data-detail="${i}">檢視 JSON</button></td>${keys.map(k=>{let v=x[k],s=typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'—');return `<td class="clip" title="${esc(s)}">${esc(s.length>80?s.slice(0,80)+'…':s)}</td>`}).join('')}</tr><tr class="detailrow" id="detail-${i}" style="display:none"><td colspan="${keys.length+1}"><pre class="json">${esc(JSON.stringify(x,null,2))}</pre></td></tr>`).join(''):`<tr><td colspan="${keys.length+1}" class="empty">${rows.length?'沒有符合搜尋條件的資料':'此資料表目前沒有資料'}</td></tr>`;
+  $('#tbody').innerHTML=part.length?part.map((x,i)=>`<tr><td><button class="rowtoggle" data-detail="${i}">檢視 JSON</button></td>${keys.map(k=>{let v=x[k],s=typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'—');return `<td class="clip" title="${esc(s)}">${esc(s.length>80?s.slice(0,80)+'…':s)}</td>`}).join('')}</tr><tr class="detailrow" id="detail-${i}" style="display:none"><td colspan="${keys.length+1}"><pre class="json">${esc(JSON.stringify(x,null,2))}</pre></td></tr>`).join(''):`<tr><td colspan="${keys.length+1}" class="empty">${rows.length?'沒有符合搜尋條件的資料':'目前帳號尚無此類資料'}</td></tr>`;
   document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{const el=$('#detail-'+b.dataset.detail),open=el.style.display!=='none';el.style.display=open?'none':'table-row';b.textContent=open?'檢視 JSON':'收合 JSON'});
  }catch(e){$('#tableStatus').textContent='載入失敗：'+e.message;$('#tbody').innerHTML=`<tr><td class="empty">${esc(e.message)}</td></tr>`}
 }
-async function loadOverview(){const b=$('#reload');b.disabled=true;$('#overviewStatus').style.display='none';$('#overviewStatus').textContent='正在掃描資料庫…';try{overview=await rpc('admin_data_center_overview');renderOverview();$('#overviewStatus').style.display='none'}catch(e){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='資料庫掃描失敗：'+e.message}finally{b.disabled=false}}
+async function loadOverview(){const b=$('#reload');b.disabled=true;$('#overviewStatus').style.display='none';$('#overviewStatus').textContent='正在掃描資料庫…';try{
+  try{overview=await rpc('admin_data_center_overview');isPersonalMode=false;$('#who').textContent=auth?.email||'管理員';}
+  catch(adminError){isPersonalMode=true;overview=await buildPersonalOverview();}
+  renderOverview();
+ }catch(e){$('#overviewStatus').style.display='block';$('#overviewStatus').textContent='資料讀取失敗：'+e.message}
+ finally{b.disabled=false}}
 async function exportTable(name){
  if(!window.XLSX){alert('Excel 元件尚未載入，請確認網路後重試');return []}
- const info=tableInfo(name);if(!info?.exists)return [];
- const size=1000,total=Number(info.count||0),all=[];for(let offset=0;offset<total;offset+=size){const r=await rpc('admin_data_center_table',{p_table:name,p_limit:size,p_offset:offset});all.push(...(r.rows||[]))}
+ const info=tableInfo(name);if(!info?.exists||info.accessible===false)return [];
+ const size=1000,total=Number(info.count||0),all=[];for(let offset=0;offset<total;offset+=size){const r=isPersonalMode?await ownRows(name,size,offset):await rpc('admin_data_center_table',{p_table:name,p_limit:size,p_offset:offset});all.push(...(r.rows||[]))}
  return all;
 }
 async function exportExcel(names){
@@ -215,6 +244,6 @@ $('#pageSize').onchange=()=>{page=0;loadTablePage()};
 $('#logout').onclick=()=>{localStorage.removeItem('ie2auth');location.reload()};
 const mainLink=$('#mainLink');if(MAIN_URL){mainLink.href=MAIN_URL}else{mainLink.href='#';mainLink.onclick=e=>{e.preventDefault();alert('請在 index.html 設定 MAIN_URL 為主系統 GitHub Pages 網址。')}}
 $('#goMain').onclick=()=>MAIN_URL?location.href=MAIN_URL:alert('請在 index.html 設定 MAIN_URL 為主系統 GitHub Pages 網址。');
-if(auth?.at){$('#app').style.display='grid';$('#who').textContent=auth.email||'管理員';loadOverview()}else{$('#login').style.display='block';$('#logout').style.display='none'}
+if(auth?.at){$('#app').style.display='grid';$('#who').textContent=auth.isAnonymous?'訪客':(auth.email||'使用者');loadOverview()}else{$('#login').style.display='block';$('#logout').style.display='none'}
 </script>
 </body></html>
